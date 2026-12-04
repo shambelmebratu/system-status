@@ -119,7 +119,7 @@ def check(monitor, force_expiry: bool = False) -> dict:
 
 
 def thresholds(monitor) -> list[int]:
-    raw = monitor.expiry_alert_days or get_settings().cert_alert_days
+    raw = monitor.expiry_alert_days or __import__("app.alerting", fromlist=["value"]).value("cert_alert_days")
     try:
         return sorted({int(d) for d in raw.split(",") if d.strip()}, reverse=True) or [30, 14, 7]
     except ValueError:

@@ -628,8 +628,8 @@ def ask(cluster_id: int, payload: K8sQuery, request: Request, user: dict = Depen
         if payload.resource not in ("node", "namespace") and not payload.namespace:
             raise HTTPException(422, "A namespace is required for this resource")
     now = datetime.now(timezone.utc)
-    if not cluster.last_seen_at or (now - aware(cluster.last_seen_at)).total_seconds() > get_settings().k8s_offline_seconds:
-        raise HTTPException(503, f"The cluster agent is offline (no report in the last {get_settings().k8s_offline_seconds // 60 or 1} min).")
+    if not cluster.last_seen_at or (now - aware(cluster.last_seen_at)).total_seconds() > __import__("app.alerting", fromlist=["value"]).value("k8s_offline_seconds"):
+        raise HTTPException(503, f"The cluster agent is offline (no report in the last {__import__("app.alerting", fromlist=["value"]).value("k8s_offline_seconds") // 60 or 1} min).")
     db.execute(delete(K8sRequest).where(K8sRequest.created_at < now - request_ttl()))
     pending = db.scalar(select(func.count()).select_from(K8sRequest).where(K8sRequest.cluster_id == cluster_id, K8sRequest.status.in_(("pending", "running")), K8sRequest.created_at >= now - pickup_timeout())) or 0
     if pending >= get_settings().k8s_max_pending_requests:

@@ -35,12 +35,14 @@ def fresh_stats_cache():
         with database.SessionLocal() as db:      # stored daily uptime too: tests write checks into days earlier tests already counted
             forget_days(db)
             from app.models import AppSetting
-            db.query(AppSetting).filter(AppSetting.key == secalerts.KEY).delete()   # security alert settings saved by a test
+            db.query(AppSetting).filter(AppSetting.key.in_((secalerts.KEY, "alerting"))).delete(synchronize_session=False)   # alert settings saved by a test
             from app.models import AlertEvent       # zero-trust alerts queued by earlier tests' actions: never delivered by a later test's worker pass
             db.query(AlertEvent).filter(AlertEvent.target_type == "system", AlertEvent.sent.is_(False)).update({"delivery_attempts": 10}, synchronize_session=False)
             db.commit()
         clear_cache()
         secalerts.forget()
+        from app import alerting
+        alerting.forget()
     reset()
     yield
     reset()

@@ -335,7 +335,7 @@ def alert_columns(values: dict, target_type: str) -> dict:
 def reminder_minutes(target) -> int:
     """How long to wait before repeating an alert for this monitor: its own setting, else REMINDER_MINUTES. 0 = never repeat."""
     own = getattr(target, "alert_reminder_minutes", None)
-    return get_settings().reminder_minutes if own is None else own
+    return _alert_setting("reminder_minutes") if own is None else own
 
 
 def target_allows(target, state: str | None) -> bool:
@@ -584,7 +584,7 @@ def expire_pauses(session) -> None:
 
 
 def cert_thresholds(service: Service) -> list[int]:
-    raw = service.cert_alert_days or get_settings().cert_alert_days
+    raw = service.cert_alert_days or _alert_setting("cert_alert_days")
     try:
         days = sorted({int(d) for d in str(raw).split(",") if d.strip()}, reverse=True)
         return [d for d in days if 1 <= d <= 365] or [30, 14, 7]
@@ -598,7 +598,7 @@ def cert_due(service: Service, force: bool = False) -> bool:
     if force or service.cert_checked_at is None:
         return True
     checked = service.cert_checked_at if service.cert_checked_at.tzinfo else service.cert_checked_at.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc) - checked >= timedelta(hours=max(1, get_settings().cert_check_hours))
+    return datetime.now(timezone.utc) - checked >= timedelta(hours=max(1, _alert_setting("cert_check_hours")))
 
 
 def probe_service(service: Service, force_cert: bool = False) -> dict:
@@ -713,6 +713,12 @@ def outage_seconds(incident) -> float | None:
     return (incident.resolved_at - started).total_seconds()
 
 
+def _alert_setting(name: str):
+    """An alerting value from Settings → Alerting (admin), else from .env."""
+    from .alerting import value
+    return value(name)
+
+
 def queue_event(session, target_type: str, target, severity: str, message: str, deliver: bool, state: str | None = None) -> None:
     event = AlertEvent(target_type=target_type, target_id=target.id, severity=severity, message=message, state=state)
     session.add(event)
@@ -732,7 +738,7 @@ _alert_wake = __import__("threading").Event()
 def confirm_checks(target) -> int:
     """Failed checks in a row needed before an alert: the monitor's own setting, else ALERT_AFTER_FAILURES (1 = alert at once)."""
     own = getattr(target, "confirm_checks", None)
-    return max(1, int(own if own else get_settings().alert_after_failures))
+    return max(1, int(own if own else _alert_setting("alert_after_failures")))
 
 
 def settle_status(target, raw_status: str, confirm_alerts: bool = False, from_unknown: bool = False) -> str:
@@ -754,7 +760,7 @@ def settle_status(target, raw_status: str, confirm_alerts: bool = False, from_un
 
 def should_notify_again(session, target_type: str, target_id: int, minutes: int | None = None) -> bool:
     """Repeat alerts for a still-failing target at most once per reminder window (the monitor's own, else REMINDER_MINUTES; 0 = never)."""
-    minutes = get_settings().reminder_minutes if minutes is None else minutes
+    minutes = _alert_setting("reminder_minutes") if minutes is None else minutes
     latest = session.scalar(
         select(AlertEvent.created_at).where(AlertEvent.target_type == target_type, AlertEvent.target_id == target_id, AlertEvent.severity == "critical").order_by(AlertEvent.id.desc()).limit(1)
     )
@@ -1027,7 +1033,7 @@ def retry_pending_alerts(session) -> None:
                 logger.info("re-arming active-down alert event_id=%s target=%s:%s", event.id, target_type, target.id)
 
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(minutes=get_settings().alert_retry_minutes)
+    cutoff = now - timedelta(minutes=_alert_setting("alert_retry_minutes"))
     for stale in session.scalars(select(AlertEvent).where(AlertEvent.sent.is_(False), AlertEvent.delivery_attempts < 10, AlertEvent.created_at < cutoff)).all():
         stale.delivery_attempts = 10  # stop retrying: a delayed "down" message hours later is just noise
         stale.delivery_error = ((stale.delivery_error or "") + " [expired, not retried]").strip()

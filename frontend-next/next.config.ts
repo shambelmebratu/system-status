@@ -6,6 +6,8 @@ const securityHeaders = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
   { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+  // HTTPS only from now on for this site (browsers ignore it on a plain-http response, so it is safe behind any proxy setup)
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
 ];
 
 // Everything the dashboard loads comes from its own origin, so the browser is told to refuse anything else. Next.js needs inline

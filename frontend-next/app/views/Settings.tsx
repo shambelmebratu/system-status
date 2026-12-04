@@ -10,8 +10,13 @@ import { timeAgo } from '../lib/format';
 import { MfaSetup } from '../components/mfa';
 import { useApp, useLimits } from '../lib/app';
 
+type SetTab = 'account' | 'signin' | 'alerting' | 'agents' | 'sharing' | 'data';
+
 export function Settings() {
-  const { toast, data, me, canOperate, canManage, isAdmin, reloadMe } = useApp();
+  const { toast, data, me, canOperate, canManage, isAdmin, reloadMe, route, go } = useApp();
+  const tabs = ([['account', 'Your account', true], ['signin', 'Sign-in & access', isAdmin], ['alerting', 'Alerting', isAdmin], ['agents', 'Agents', canManage],
+    ['sharing', 'Status page', true], ['data', 'Data', isAdmin]] as [SetTab, string, boolean][]).filter(t => t[2]);
+  const tab: SetTab = tabs.some(t => t[0] === route[1]) ? route[1] as SetTab : 'account';
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [error, setError] = useState('');
@@ -35,9 +40,9 @@ export function Settings() {
 
   return (
     <>
-      <div className="topbar"><div><h1>Settings</h1><p className="muted sm">Your account, how people sign in, agent install links, the public status page and data retention.</p></div></div>
-      <h2 className="set-group">Your account</h2>
-      <div className="grid g2">
+      <div className="topbar"><div><h1>Settings</h1><p className="muted sm">Everything SM-Watch does can be changed here or on the page it belongs to; values from .env are only the starting point.</p></div></div>
+      <div className="ktabs set-tabs" role="tablist">{tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id === 'account' ? 'settings' : `settings/${id}`)}>{label}</button>)}</div>
+      {tab === 'account' && <div className="grid g2">
         <section className="card"><div className="card-head"><h2>Profile</h2><span className="grow" /><span className={`role-pill ${me.role}`}>{ROLE_INFO[me.role].label}</span></div>
           <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <Field label="Name"><input value={name} onChange={e => setName(e.target.value)} maxLength={100} placeholder="Your name" /></Field>
@@ -57,19 +62,63 @@ export function Settings() {
             <button className="btn primary" style={{ alignSelf: 'flex-start' }}>Change password</button>
           </form>
         </section>
-      </div>
-      {isAdmin && <><h2 className="set-group">Sign-in &amp; access</h2><SignInPolicy /></>}
-      {canManage && <><h2 className="set-group">Agents</h2><JoinTokens /></>}
-      <h2 className="set-group">Sharing</h2>
-      <div className="grid g2">
+      </div>}
+      {tab === 'signin' && <SignInPolicy />}
+      {tab === 'alerting' && <AlertingSettings />}
+      {tab === 'agents' && <JoinTokens />}
+      {tab === 'sharing' && <div className="grid g2">
         <section className="card"><div className="card-head"><h2>Public status page</h2></div>
           <p className="muted" style={{ marginBottom: 12 }}>The only page that can be opened without signing in. It shows just the servers and services you tick “Show on the public status page” for (name, status and uptime). Turn it off completely with <code>PUBLIC_STATUS_ENABLED=false</code>.</p>
           <CodeBox value={`${origin}/status`} />
           <p className="sm muted" style={{ marginTop: 14 }}>{(data?.services.filter(s => s.public).length ?? 0) + (data?.servers.filter(s => s.public).length ?? 0)} item(s) are public.</p>
         </section>
-      </div>
-      {isAdmin && <><h2 className="set-group">Data</h2><RetentionCard /></>}
+      </div>}
+      {tab === 'data' && <RetentionCard />}
     </>
+  );
+}
+
+type AlertField = { name: string; group: string; label: string; help: string; type: 'int' | 'float' | 'bool' | 'days'; min: number | null; max: number | null;
+  default: number | string | boolean; value: number | string | boolean; overridden: boolean };
+
+/** Settings → Alerting: every alerting value in one place (admins). Empty = the .env value. */
+function AlertingSettings() {
+  const { toast, go } = useApp();
+  const [view, setView] = useState<{ fields: AlertField[]; updated_by: string | null; updated_at: string | null } | null>(null);
+  const [draft, setDraft] = useState<Record<string, string | boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const load = () => api<NonNullable<typeof view>>('/settings/alerting').then(v => { setView(v); setDraft({}); }).catch(e => toast((e as Error).message, true));
+  useEffect(() => { void load(); }, []);
+  if (!view) return <div className="card"><p className="muted">Loading…</p></div>;
+  const groups = [...new Set(view.fields.map(f => f.group))];
+  const shown = (f: AlertField) => (f.name in draft ? draft[f.name] : f.overridden ? f.value : '');
+  async function save() {
+    setBusy(true);
+    try { const v = await put<NonNullable<typeof view>>('/settings/alerting', { values: draft }); setView(v); setDraft({}); toast('Alerting settings saved'); }
+    catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+  }
+  const dirty = Object.keys(draft).length > 0;
+  return (
+    <div className="grid">
+      <div className="set-links">
+        {([['Where alerts go', 'Channels (Telegram, Slack, webhooks, WhatsApp) and what each one receives.', 'alerts'], ['Security alerts', 'Which security events alert, their limits and their channels.', 'security/alerts'],
+          ['Quiet times', 'Maintenance windows mute alerts while you work.', 'maintenance'], ['Scheduled reports', 'Regular status messages to your channels.', 'schedules']] as const).map(([t, d, path]) =>
+          <button key={path} type="button" className="card set-link" onClick={() => go(path)}><b>{t}</b><span className="muted sm">{d}</span></button>)}
+      </div>
+      <section className="card">
+        <div className="card-head"><h2>Alerting</h2><span className="grow" />{view.updated_by && <span className="muted sm">changed by {view.updated_by}{view.updated_at ? ` ${timeAgo(view.updated_at)}` : ''}</span>}</div>
+        <p className="muted sm" style={{ marginTop: 0 }}>Leave a field empty to use the default from .env (shown in grey). Changes apply within seconds, are written to the audit log, and always send a “protection changed” alert.</p>
+        {groups.map(g => <div key={g} className="set-alert-group"><h3 className="drawer-h">{g}</h3>
+          <div className="form-grid">{view.fields.filter(f => f.group === g).map(f => f.type === 'bool'
+            ? <label key={f.name} className="field"><span>{f.label}</span>
+                <select value={f.name in draft ? String(draft[f.name]) : f.overridden ? String(f.value) : ''} onChange={e => setDraft({ ...draft, [f.name]: e.target.value === '' ? '' : e.target.value === 'true' })}>
+                  <option value="">Default ({f.default ? 'on' : 'off'})</option><option value="true">On</option><option value="false">Off</option></select>{f.help && <small>{f.help}</small>}</label>
+            : <Field key={f.name} label={f.label} hint={f.help || undefined}>
+                <input inputMode={f.type === 'days' ? 'text' : 'decimal'} value={String(shown(f))} placeholder={String(f.default)} onChange={e => setDraft({ ...draft, [f.name]: e.target.value })} /></Field>)}</div></div>)}
+        <div style={{ display: 'flex', gap: 8, marginTop: 14 }}><button className="btn primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</button>
+          {dirty && <button className="btn ghost" onClick={() => setDraft({})}>Discard changes</button>}</div>
+      </section>
+    </div>
   );
 }
 

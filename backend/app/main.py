@@ -11,6 +11,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, func, select
+
+from . import alerting as _alerting
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -431,6 +433,29 @@ def mfa_disable(payload: MfaDisable, request: Request, claims: dict = Depends(re
     return {"ok": True}
 
 
+@app.get("/api/settings/alerting")
+def alerting_settings(_: dict = Depends(require_admin)) -> dict:
+    """Settings → Alerting: every alerting value, its .env default, and whether an admin changed it."""
+    return _alerting.view()
+
+
+@app.put("/api/settings/alerting")
+def put_alerting_settings(payload: dict, request: Request, user: dict = Depends(require_admin), db: Session = Depends(get_db)) -> dict:
+    """Saves alerting values ({name: value}; empty = back to the .env value). Always audited and always alerted (protection change)."""
+    values = payload.get("values") if isinstance(payload, dict) else None
+    if not isinstance(values, dict) or len(values) > 100:
+        raise HTTPException(422, "Send {\"values\": {name: value}}")
+    try:
+        changes = _alerting.save(db, values, user["email"])
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    if changes:
+        audit(db, request, "alerting.settings", user=user, detail="; ".join(changes)[:900])
+    db.commit()
+    _alerting.forget()
+    return _alerting.view()
+
+
 @app.get("/api/security/policy")
 def security_policy(user: dict = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     """The two-factor sign-in policy (Settings → Sign-in policy); admins also get who has it on."""
@@ -555,18 +580,18 @@ def dashboard(user: dict = Depends(require_user), db: Session = Depends(get_db))
         "services": [with_uptime("service", item) for item in services],
         "events": [serialize(item) for item in events],
         "threshold_defaults": {
-            "cpu": settings.cpu_threshold,
-            "memory": settings.memory_threshold,
-            "disk": settings.disk_threshold,
-            "load": settings.load_threshold,
-            "swap": settings.swap_threshold,
-            "process": settings.process_threshold,
+            "cpu": _alerting.value("cpu_threshold"),
+            "memory": _alerting.value("memory_threshold"),
+            "disk": _alerting.value("disk_threshold"),
+            "load": _alerting.value("load_threshold"),
+            "swap": _alerting.value("swap_threshold"),
+            "process": _alerting.value("process_threshold"),
             "server_interval_seconds": settings.check_interval_seconds,
         },
         "agents": {"latest": latest_server_agent(), "latest_k8s": latest_k8s_agent()},
         "limits": {
-            "reminder_minutes": settings.reminder_minutes, "alert_after_failures": settings.alert_after_failures, "usage_warn_percent": settings.usage_warn_percent, "usage_bad_percent": settings.usage_bad_percent, "k8s_offline_seconds": settings.k8s_offline_seconds,
-            "service_timeout_seconds": settings.service_timeout_seconds, "cert_alert_days": settings.cert_alert_days, "cert_check_hours": settings.cert_check_hours,
+            "reminder_minutes": _alerting.value("reminder_minutes"), "alert_after_failures": _alerting.value("alert_after_failures"), "usage_warn_percent": _alerting.value("usage_warn_percent"), "usage_bad_percent": _alerting.value("usage_bad_percent"), "k8s_offline_seconds": _alerting.value("k8s_offline_seconds"),
+            "service_timeout_seconds": settings.service_timeout_seconds, "cert_alert_days": _alerting.value("cert_alert_days"), "cert_check_hours": _alerting.value("cert_check_hours"),
             "enrollment_default_minutes": settings.enrollment_default_minutes, "enrollment_max_minutes": settings.enrollment_max_minutes, "log_result_ttl_minutes": settings.log_result_ttl_minutes,
         },
         "summary": {"servers": len(servers), "services": len(services), "up": statuses.count("up"), "alerts": sum(value in ("alert", "down", "degraded") for value in statuses), "open_incidents": open_incidents},

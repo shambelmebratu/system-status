@@ -121,7 +121,7 @@ const TAB_INTRO: Partial<Record<SecSection, string>> = {
   ssh: 'Who logged in over SSH, and who is trying to guess passwords.',
   activity: 'Everything that happened, newest first, with who, from where and when. Updates every 15 seconds.',
   reports: 'Printable reports for a period: pick one, create it, print or save as PDF.',
-  alerts: 'Which security events send a message, and to which channels.',
+  alerts: 'Which security events send a message, and to which channels. When to alert, repeats and default limits are in Settings → Alerting.',
 };
 /** How a section opens when a number or item elsewhere is clicked: already filtered to what that number counted. */
 type Preset = { sev?: Severity[]; failedOnly?: boolean; riskyOnly?: boolean; highlight?: string };

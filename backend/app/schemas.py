@@ -39,14 +39,14 @@ class ServerCreate(AlertPrefs):
     endpoint: str = Field(default="", max_length=500)
     agent_token: str = ""
     enabled: bool = True
-    cpu_threshold: float = Field(default_factory=lambda: get_settings().cpu_threshold, ge=1, le=100)
-    memory_threshold: float = Field(default_factory=lambda: get_settings().memory_threshold, ge=1, le=100)
-    disk_threshold: float = Field(default_factory=lambda: get_settings().disk_threshold, ge=1, le=100)
-    load_threshold: float = Field(default_factory=lambda: get_settings().load_threshold, ge=0)
-    swap_threshold: float = Field(default_factory=lambda: get_settings().swap_threshold, ge=1, le=100)
+    cpu_threshold: float = Field(default_factory=lambda: __import__("app.alerting", fromlist=["value"]).value("cpu_threshold"), ge=1, le=100)
+    memory_threshold: float = Field(default_factory=lambda: __import__("app.alerting", fromlist=["value"]).value("memory_threshold"), ge=1, le=100)
+    disk_threshold: float = Field(default_factory=lambda: __import__("app.alerting", fromlist=["value"]).value("disk_threshold"), ge=1, le=100)
+    load_threshold: float = Field(default_factory=lambda: __import__("app.alerting", fromlist=["value"]).value("load_threshold"), ge=0)
+    swap_threshold: float = Field(default_factory=lambda: __import__("app.alerting", fromlist=["value"]).value("swap_threshold"), ge=1, le=100)
     public: bool = False
     process_names: str = ""
-    process_threshold: float = Field(default_factory=lambda: get_settings().process_threshold, ge=1, le=1000)   # per-core %: 100 = one full core
+    process_threshold: float = Field(default_factory=lambda: __import__("app.alerting", fromlist=["value"]).value("process_threshold"), ge=1, le=1000)   # per-core %: 100 = one full core
 
     @model_validator(mode="after")
     def require_agent_fields_for_metrics(self):

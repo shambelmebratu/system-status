@@ -80,7 +80,7 @@ def record_logins(db: Session, server, accepted: list[dict], now: datetime) -> N
             if is_new:
                 _alert(db, server, "ssh_login_breach", [f"User {user or '?'} logged in from {ip} ({method})", f"{tried} failed attempts from that address in the last 24 h",
                                                         "If this was not you, treat the server as compromised."], "critical")
-        elif new_source and settings.ssh_new_source_alerts:
+        elif new_source and __import__("app.alerting", fromlist=["value"]).value("ssh_new_source_alerts"):
             finding, is_new = open_finding(db, server, f"login_new:{ip}:{user}", kind="ssh_login_new_source", severity="medium", source="smwatch", now=now,
                                            title=f"SSH login by {user or '?'} from a new address ({ip})",
                                            detail=f"First SSH login on this server from {ip}. Acknowledge it if it was you or a colleague.", evidence=evidence)

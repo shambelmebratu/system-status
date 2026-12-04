@@ -21,6 +21,11 @@ from .config import get_settings
 
 logger = logging.getLogger("smwatch.zerotrust")
 
+
+def _v(name: str):
+    from .alerting import value
+    return value(name)
+
 # --------------------------------------------------------------------------------------------------------------- audit -> alerts
 # Changes that could be used to hide an attack. Always alerted (secalerts treats this state as locked on).
 GUARD_ACTIONS = {
@@ -28,7 +33,7 @@ GUARD_ACTIONS = {
     "channel.delete": "Alert channel removed", "channel.update": "Alert channel changed", "purge.settings": "Data retention changed", "purge.manual": "Data deleted by hand",
     "devops.maintenance_create": "Maintenance window created (alerts are muted during it)", "devops.maintenance_update": "Maintenance window changed",
     "server.pause": "Server monitoring paused", "service.pause": "Service monitoring paused", "server.log_policy": "Server log access changed", "k8s.log_policy": "Cluster log access changed",
-    "auth.2fa_disable": "Two-factor sign-in turned off",
+    "auth.2fa_disable": "Two-factor sign-in turned off", "alerting.settings": "Alerting settings changed",
 }
 # Changes people make in SM-Watch that are worth knowing about (alerted unless "Changes in SM-Watch" is turned off).
 ADMIN_ACTIONS = {
@@ -79,15 +84,15 @@ def _on_audit(db: Session, action: str, actor: str, target: str, detail: str, ip
         if success:
             if not ip:
                 return
-            since = datetime.now(timezone.utc) - timedelta(days=s.zt_known_address_days)
+            since = datetime.now(timezone.utc) - timedelta(days=_v("zt_known_address_days"))
             known = db.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "auth.login", AuditEvent.success.is_(True), AuditEvent.actor == actor,
                                                                                 AuditEvent.ip == ip, AuditEvent.ts >= since))
             history = db.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.action == "auth.login", AuditEvent.success.is_(True), AuditEvent.actor == actor))
             if not known and history:              # the very first sign-in of an account sets its baseline
-                _queue(db, "zt_signin", f"{actor} signed in from a new address: {ip}", [f"No sign-in from this address in the last {s.zt_known_address_days} days.",
+                _queue(db, "zt_signin", f"{actor} signed in from a new address: {ip}", [f"No sign-in from this address in the last {_v("zt_known_address_days")} days.",
                                                                                       "If this was not them, reset their password and two-factor sign-in now."])
             return
-        limit = s.zt_failed_signin_alert
+        limit = _v("zt_failed_signin_alert")
         if limit <= 0:
             return
         since = datetime.now(timezone.utc) - timedelta(minutes=10)
@@ -146,8 +151,8 @@ def verify_server(db: Session, s, metrics: dict, open_findings: list, port_scan,
     add("agent_version", "Agent up to date", None if not version else not is_outdated(version, latest), f"{version or 'unknown'} (latest {latest})")
     issued = _aware(s.token_issued_at) or _aware(s.created_at)
     age = (now - issued).days if issued else None
-    add("token", "Agent token rotated recently", None if age is None else age <= st.zt_token_max_days,
-        "unknown" if age is None else f"issued {age} days ago (rotate at least every {st.zt_token_max_days} days)")
+    add("token", "Agent token rotated recently", None if age is None else age <= _v("zt_token_max_days"),
+        "unknown" if age is None else f"issued {age} days ago (rotate at least every {_v("zt_token_max_days")} days)")
     sec = metrics.get("security") or {}
     scanned = None
     try:
