@@ -26,6 +26,9 @@ set -Eeuo pipefail
 
 INSTALL_DIR=/opt/sm-watch-agent
 ENV_FILE=/etc/sm-watch-agent.env
+# The first value of KEY= in FILE, or nothing. Never fails: on a new server the file does not exist yet, and under
+# "set -eo pipefail" a plain `sed ... | head -1` on a missing file would stop the whole installer.
+file_value() { [ -r "$2" ] || return 0; sed -n "s/^$1=//p" "$2" 2>/dev/null | head -1 || true; }
 STATE_DIR=/var/lib/sm-watch-agent
 STATE_FILE=$STATE_DIR/agent.json
 REPORT_FILE=$STATE_DIR/last_report.json
@@ -132,8 +135,8 @@ case "${1:-install}" in
   update)
     # Update this agent in place. It keeps its identity and settings: no install link or token is needed.
     if [ -z "${SMWATCH_URL:-}" ]; then
-      SMWATCH_URL=$(sed -n 's/.*"url": *"\([^"]*\)".*/\1/p' "$STATE_FILE" 2>/dev/null | head -1)
-      [ -n "$SMWATCH_URL" ] || SMWATCH_URL=$(sed -n 's/^SMWATCH_URL=//p' "$ENV_FILE" 2>/dev/null | head -1)
+      SMWATCH_URL=$( { [ -r "$STATE_FILE" ] && sed -n 's/.*"url": *"\([^"]*\)".*/\1/p' "$STATE_FILE" 2>/dev/null | head -1; } || true)
+      [ -n "$SMWATCH_URL" ] || SMWATCH_URL=$(file_value SMWATCH_URL "$ENV_FILE")
     fi
     [ -n "$SMWATCH_URL" ] || die "no agent is installed here (nothing to update). Use the install command from the dashboard."
     export SMWATCH_URL ;;
@@ -145,13 +148,13 @@ SMWATCH_URL="${SMWATCH_URL%/}"
 SMWATCH_JOIN="${SMWATCH_JOIN:-}"
 SMWATCH_TOKEN="${SMWATCH_TOKEN:-}"
 # an update keeps the log-access mode this agent was installed with unless a new one is given
-SMWATCH_LOGS="${SMWATCH_LOGS:-$(sed -n 's/^AGENT_LOGS=//p' "$ENV_FILE" 2>/dev/null | head -1)}"
+SMWATCH_LOGS="${SMWATCH_LOGS:-$(file_value AGENT_LOGS "$ENV_FILE")}"
 SMWATCH_LOGS="${SMWATCH_LOGS:-on}"
 # Optional: report response-time percentiles of real traffic from a web server / load balancer access log (see the README).
-SMWATCH_ACCESS_LOG="${SMWATCH_ACCESS_LOG:-$(sed -n 's/^AGENT_ACCESS_LOG=//p' "$ENV_FILE" 2>/dev/null | head -1)}"
+SMWATCH_ACCESS_LOG="${SMWATCH_ACCESS_LOG:-$(file_value AGENT_ACCESS_LOG "$ENV_FILE")}"
 case "$SMWATCH_LOGS" in on|nodocker|off) ;; *) die "SMWATCH_LOGS must be on, nodocker or off" ;; esac
 # SSH activity (who is logged in, login history, shell command history). An update keeps the previous choices.
-SMWATCH_SSH="${SMWATCH_SSH:-$(sed -n 's/^AGENT_SSH=//p' "$ENV_FILE" 2>/dev/null | head -1)}"
+SMWATCH_SSH="${SMWATCH_SSH:-$(file_value AGENT_SSH "$ENV_FILE")}"
 [ -n "$SMWATCH_SSH" ] || { [ "$SMWATCH_LOGS" = off ] && SMWATCH_SSH=off || SMWATCH_SSH=on; }
 case "$SMWATCH_SSH" in on|nohistory|off) ;; *) die "SMWATCH_SSH must be on, nohistory or off" ;; esac
 # The agent runs as an unprivileged user, so it cannot open other users' history files (mode 600). SMWATCH_HISTORY=on gives it
